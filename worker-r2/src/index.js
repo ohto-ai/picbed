@@ -24,6 +24,13 @@
  */
 
 import ADMIN_HTML from './admin.html';
+import { beginSsoLogin, finishSsoLogin, ssoConfigured } from './sso.js';
+import {
+  clearSsoCookie,
+  createSsoToken,
+  readSsoIdentity,
+  ssoCookie,
+} from './sso-session.js';
 import {
   CORS_PUBLIC,
   bumpPublicListVersion,
@@ -75,7 +82,7 @@ function corsFor(request, env) {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const allowHeaders = [...new Set(['Content-Type', 'X-Picbed-Key', 'X-Filename', 'X-Sha256', ...requested])];
+  const allowHeaders = [...new Set(['Content-Type', 'X-Picbed-Key', 'X-Picbed-Sso', 'X-Filename', 'X-Sha256', ...requested])];
 
   return {
     'Access-Control-Allow-Origin': origin,
@@ -185,6 +192,70 @@ export default {
         return await serveFromR2(request, env, pathname.slice(3));
       }
 
+      // ---- ohtoai SSO ----
+      if (pathname === '/api/sso/login' && method === 'GET') {
+        if (!ssoConfigured(env)) {
+          return Response.redirect(new URL('/admin?sso_error=sso_not_configured', request.url), 302);
+        }
+        return beginSsoLogin(
+          env,
+          request,
+          url.searchParams.get('return_to') || '/admin',
+          '/admin',
+        );
+      }
+
+      if (pathname === '/api/sso/callback' && method === 'GET') {
+        if (!ssoConfigured(env)) {
+          return Response.redirect(new URL('/admin?sso_error=sso_not_configured', request.url), 302);
+        }
+        const result = await finishSsoLogin(env, request);
+        if (!result.ok) {
+          const headers = new Headers({
+            Location: `/admin?sso_error=${encodeURIComponent(result.error)}`,
+          });
+          for (const cookie of result.setCookies) headers.append('Set-Cookie', cookie);
+          return new Response(null, { status: 302, headers });
+        }
+
+        const token = await createSsoToken(env, result.user.email || result.user.sub);
+        const target = new URL(result.returnTo || '/admin');
+        const sameOrigin = target.origin === url.origin;
+        const headers = new Headers({ 'Cache-Control': 'no-store' });
+        headers.append('Set-Cookie', ssoCookie(request, token));
+        for (const cookie of result.setCookies) headers.append('Set-Cookie', cookie);
+
+        if (!sameOrigin) {
+          const hash = new URLSearchParams(target.hash.replace(/^#/, ''));
+          hash.set('sso_token', token);
+          target.hash = hash.toString();
+        }
+        headers.set('Location', target.toString());
+        return new Response(null, { status: 303, headers });
+      }
+
+      if (pathname === '/api/sso/status' && method === 'GET') {
+        const identity = await readSsoIdentity(request, env);
+        return withCors(
+          request,
+          env,
+          json(
+            { authenticated: Boolean(identity), email: identity?.email || null },
+            200,
+            { 'Cache-Control': 'no-store' },
+          ),
+        );
+      }
+
+      if (pathname === '/api/sso/logout' && method === 'POST') {
+        const headers = new Headers({
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        headers.append('Set-Cookie', clearSsoCookie(request));
+        return withCors(request, env, new Response(JSON.stringify({ ok: true }), { status: 200, headers }));
+      }
+
       // ---- 公开接口 ----
       if (pathname === '/api/public/images') {
         if (method !== 'GET') return jsonErr(405, '只支持 GET');
@@ -193,7 +264,7 @@ export default {
 
       // ---- 以下都要密码 ----
       if (pathname.startsWith('/api/')) {
-        const denied = requireAuth(request, env);
+        const denied = await requireAuth(request, env);
         if (denied) {
           // 密码错误拖 1.5 秒再回：在线爆破的成本从「每秒几百次」变成「每次至少 1.5 秒」，
           // 正常用户一年碰不到这条路径（密码对了零延迟）。setTimeout 等待不占 CPU，

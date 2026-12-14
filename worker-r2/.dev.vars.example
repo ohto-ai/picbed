@@ -1,0 +1,14 @@
+# 本地开发用；复制为 .dev.vars（已 gitignore）
+PICBED_PASSWORD=dev
+ALLOWED_ORIGINS=http://127.0.0.1:8123
+
+# --- ohtoai SSO 本地测试 ---
+# 客户端已在 sso.ohtoai.top 注册；把真实值填进来（不要提交本文件）。
+SSO_ISSUER=https://sso.ohtoai.top
+SSO_CLIENT_ID=img
+SSO_CLIENT_SECRET=
+SSO_REDIRECT_URI=http://127.0.0.1:8794/api/sso/callback
+SSO_INTERNAL_SECRET=
+SSO_STATE_SECRET=
+SSO_ALLOW_PUBLIC_FALLBACK=true
+SSO_ALLOWED_RETURN_ORIGINS=http://127.0.0.1:8123,http://127.0.0.1:8794

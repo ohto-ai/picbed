@@ -9,6 +9,7 @@
  */
 
 import { RATINGS, allowedRatings, isListable } from './access.js';
+import { readSsoIdentity, ssoSessionEnabled } from './sso-session.js';
 import * as db from './db.js';
 
 // ---------- 响应小工具 ----------
@@ -103,14 +104,22 @@ function timingSafeEqual(a, b) {
  * 未配置 PICBED_PASSWORD 时**一律拒绝**（fail closed）——不能让「忘了设密码」变成「谁都能传」。
  * @returns {Response|null} 返回 Response 表示鉴权失败，null 表示通过
  */
-export function requireAuth(request, env) {
-  if (!env.PICBED_PASSWORD) {
-    return jsonErr(503, '服务端未设置 PICBED_PASSWORD，管理接口已停用（fail closed）');
+export async function requireAuth(request, env) {
+  // ohtoai SSO 会话优先：/admin 用 HttpOnly Cookie，img 站点用 x-picbed-sso 头。
+  if (await readSsoIdentity(request, env)) return null;
+
+  const hasPassword = Boolean(env.PICBED_PASSWORD);
+  const hasSso = ssoSessionEnabled(env);
+  if (!hasPassword && !hasSso) {
+    return jsonErr(
+      503,
+      '服务端尚未配置 PICBED_PASSWORD 或 ohtoai SSO，管理接口已停用（fail closed）',
+    );
   }
-  if (!timingSafeEqual(request.headers.get('x-picbed-key') || '', env.PICBED_PASSWORD)) {
-    return jsonErr(403, '密码错误');
+  if (hasPassword && timingSafeEqual(request.headers.get('x-picbed-key') || '', env.PICBED_PASSWORD)) {
+    return null;
   }
-  return null;
+  return jsonErr(403, hasSso && !hasPassword ? 'ohtoai SSO 会话无效' : '密码错误');
 }
 
 // ---------- 键与路径 ----------

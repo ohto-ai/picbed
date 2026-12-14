@@ -267,6 +267,35 @@ npx wrangler d1 execute picbed-db --remote --command="ALTER TABLE images ADD COL
 这个后端之前是腾讯云 COS（Worker 签临时密钥 + 零字节标记对象表示「公开」），已整体迁到 R2 + D1。
 迁移过程与对账写在根 [`README.md`](../README.md) 的「迁移历史」一节，一次性的迁移脚本在 git 历史里。
 
+
+## ohtoai SSO 管理登录
+
+`/admin`（同源 Cookie）和 `img.ohtoai.top` 管理视图（跨域 `x-picbed-sso` 令牌）都支持 ohtoai SSO，原来的 `PICBED_PASSWORD` 保留：
+
+- 生产客户端：`img`
+- 生产回调：`https://picbed-worker.ohtoai.top/api/sso/callback`
+- `wrangler.toml` 已配置 `SSO_AUTH` Service Binding、`SSO_ISSUER` / `SSO_CLIENT_ID` / `SSO_REDIRECT_URI` / `SSO_ALLOWED_RETURN_ORIGINS`。
+- 部署前设置：
+
+```bash
+cd worker-r2
+npx wrangler secret put SSO_CLIENT_SECRET
+npx wrangler secret put SSO_INTERNAL_SECRET   # 与 sso-auth 相同
+npx wrangler secret put SSO_STATE_SECRET
+```
+
+- `/admin`：回调设置 7 天 HttpOnly `picbed_sso` Cookie。
+- 主站：回调把签名令牌放在 `#sso_token=...` fragment，前端取出后存本机，并通过 `x-picbed-sso` 请求头调用 API；fragment 不会发给服务器，读取后会从地址栏清除。
+- 当前工作区的 `.dev.vars` 已配置生产 issuer 和 `127.0.0.1:8794` 回调；新克隆按 `.dev.vars.example` 填写：
+
+```bash
+cd worker-r2
+npx wrangler dev --port 8794
+# 打开 http://127.0.0.1:8794/admin
+```
+
+主站的令牌登录需要把本地静态站来源加入 `ALLOWED_ORIGINS` 与 `SSO_ALLOWED_RETURN_ORIGINS`（当前 `.dev.vars` 已加入 `http://127.0.0.1:8123`）。生产环境修改 `index.html` 后，记得按原有流程重新上传到 R2 桶；只部署 Worker 不会更新主站页面。
+
 ## 常见问题
 
 | 现象 | 原因 |

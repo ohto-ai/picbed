@@ -1655,6 +1655,11 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     <label class="field">上传密码（可选，与后端的 PICBED_PASSWORD 一致）
       <input id="setPassword" type="password" placeholder="不设置密码请留空">
     </label>
+    <div class="field">ohtoai SSO
+      <button id="ssoLoginBtn" class="btn small" type="button" style="margin-top:6px;">使用 ohtoai SSO 登录</button>
+      <button id="ssoLogoutBtn" class="btn small" type="button" style="margin-top:6px;" hidden>退出 SSO</button>
+      <span class="hint">SSO 登录后会得到一个本机管理令牌；它和密码二选一即可。</span>
+    </div>
     <label class="field">默认链接格式
       <select id="setFormat">
         <option value="url">URL 直链</option>
@@ -1777,7 +1782,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
   const DEFAULTS = {
     // api = 后端（Worker）地址；imageBase = 图片直链域名（R2 桶的自定义域名）
     api: '', imageBase: '',
-    format: 'url', password: '',
+    format: 'url', password: '', ssoToken: '',
     repo: '', // 源码仓库地址，填了就在顶栏给访客显示 GitHub 入口
   };
   let cfg = Object.assign({}, DEFAULTS, window.PICBED_CONFIG || {});
@@ -1797,8 +1802,23 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
 
   function saveSettings() {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      api: cfg.api, password: cfg.password, format: cfg.format,
+      api: cfg.api, password: cfg.password, ssoToken: cfg.ssoToken, format: cfg.format,
     }));
+  }
+
+  // SSO 回调把短期一次性 token 放在 URL fragment 里（不会发给服务器），
+  // 这里存到本机并立刻从地址栏抹掉。
+  function consumeSsoToken() {
+    try {
+      const params = new URLSearchParams(location.hash.replace(/^#/, ''));
+      const token = params.get('sso_token');
+      if (!token) return;
+      cfg.ssoToken = token;
+      saveSettings();
+      try { localStorage.setItem('picbed_view', 'admin'); } catch (e) { /* ignore */ }
+      history.replaceState(null, '', location.pathname + location.search);
+      toast('已通过 ohtoai SSO 登录');
+    } catch (e) { /* fragment 不合法时忽略 */ }
   }
 
   // ---------- 通用 ----------
@@ -1994,6 +2014,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     // 公开接口不带密码：它不需要鉴权，带上反而会多一次预检，
     // 一旦服务端没在预检里放行这个头，整个请求会被浏览器拦掉（踩过一次）。
     if (cfg.password && !path.startsWith('/api/public/')) headers['x-picbed-key'] = cfg.password;
+    if (cfg.ssoToken && !path.startsWith('/api/public/')) headers['x-picbed-sso'] = cfg.ssoToken;
     // 30 秒兜底超时：Worker 假死时进度条/按钮不再永久卡住。
     // 调用方自带 signal（分片上传的 begin/complete）以调用方的为准；
     // 下载原图/补缩略图拉原图走各自的 fetch，不经过这里，不受影响。
@@ -2348,6 +2369,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
       const xhr = new XMLHttpRequest();
       xhr.open('POST', cfg.api + '/api/upload?' + qs.toString());
       if (cfg.password) xhr.setRequestHeader('x-picbed-key', cfg.password);
+      if (cfg.ssoToken) xhr.setRequestHeader('x-picbed-sso', cfg.ssoToken);
       xhr.setRequestHeader('x-filename', encodeURIComponent(file.name)); // 头只能放 Latin-1，中文名要先编码
       xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
       if (item && item.sha256) xhr.setRequestHeader('x-sha256', item.sha256); // 服务端按它查重
@@ -2907,6 +2929,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', cfg.api + '/api/upload/part?' + qs.toString());
       if (cfg.password) xhr.setRequestHeader('x-picbed-key', cfg.password);
+      if (cfg.ssoToken) xhr.setRequestHeader('x-picbed-sso', cfg.ssoToken);
       xhr.setRequestHeader('content-type', 'application/octet-stream');
 
       let settled = false;
@@ -3428,6 +3451,9 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     updateUploadFab();
   }
 
+  // SSO 回调带回来的 token 要在计算初始视图前生效
+  consumeSsoToken();
+
   // ---------- 上传状态面板（右下悬浮按钮） ----------
   // 视图模式：'admin' = 管理视图，'public' = 游客公开视图（见 switchView）
   // 本机已保存密码则直接进管理视图，否则默认展示公开画廊
@@ -3437,7 +3463,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
   let view = (() => {
     let saved = '';
     try { saved = localStorage.getItem(VIEW_KEY) || ''; } catch (e) { /* 隐私模式下可能读不到 */ }
-    const canAdmin = !!(cfg.password && cfg.api);
+    const canAdmin = !!((cfg.password || cfg.ssoToken) && cfg.api);
     if (saved === 'admin') return canAdmin ? 'admin' : 'public';
     if (saved === 'public') return 'public';
     return canAdmin ? 'admin' : 'public';
@@ -5795,6 +5821,8 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     $('setWorker').value = cfg.api;
     $('setPassword').value = cfg.password;
     $('setFormat').value = cfg.format;
+    $('ssoLoginBtn').hidden = Boolean(cfg.ssoToken);
+    $('ssoLogoutBtn').hidden = !cfg.ssoToken;
     // 隐藏层级是「我的图库」的防走光开关，只在管理视图里露面（见那段 HTML 上的注释）
     $('setAdminMaskField').hidden = view !== 'admin';
     $('setAdminMask').value = adminMask;
@@ -5826,7 +5854,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     toast('设置已保存');
     closeSettings();
     // 密码与后端地址都填好才能进管理视图，否则留在公开画廊
-    switchView(cfg.api && cfg.password ? 'admin' : 'public');
+    switchView(cfg.api && (cfg.password || cfg.ssoToken) ? 'admin' : 'public');
   }
 
   // ---------- 界面风格 ----------
@@ -6369,6 +6397,21 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
       out.textContent = (e.status === 403 || e.status === 503 ? '密码不对或服务端未配置密码：' : '连接失败：') + errMsg(e);
     }
   };
+  $('ssoLoginBtn').onclick = () => {
+    const base = String(cfg.api || (window.PICBED_CONFIG && window.PICBED_CONFIG.api) || '').replace(/\/+$/, '');
+    if (!base) { toast('请先填写后端地址', true); return; }
+    const returnTo = location.origin + location.pathname;
+    location.href = base + '/api/sso/login?return_to=' + encodeURIComponent(returnTo);
+  };
+  $('ssoLogoutBtn').onclick = async () => {
+    const base = String(cfg.api || (window.PICBED_CONFIG && window.PICBED_CONFIG.api) || '').replace(/\/+$/, '');
+    cfg.ssoToken = '';
+    saveSettings();
+    try { if (base) await fetch(base + '/api/sso/logout', { method: 'POST' }); } catch (e) { /* 本地状态已清 */ }
+    closeSettings();
+    switchView('public');
+    toast('已退出 ohtoai SSO');
+  };
   $('saveSettings').onclick = applySettings;
   $('closeSettings').onclick = closeSettings;
   $('setAdminMask').addEventListener('change', syncAdminMaskInputs); // 选了「关闭」就把那个复选框灰掉
@@ -6388,9 +6431,9 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
   $('tabPublic').onclick = () => { if (view !== 'public') switchView('public'); };
   $('tabAdmin').onclick = () => {
     if (view === 'admin') return;
-    if (!cfg.api || !cfg.password) {
+    if (!cfg.api || (!cfg.password && !cfg.ssoToken)) {
       openSettings();
-      toast('请填写后端地址与上传密码后再进入管理视图', true);
+      toast('请先完成 ohtoai SSO 登录，或填写后端地址与上传密码', true);
       return;
     }
     switchView('admin');
