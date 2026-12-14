@@ -9,7 +9,6 @@
  */
 
 const COOKIE = 'picbed_sso';
-const TTL_SECONDS = 7 * 24 * 60 * 60;
 
 function base64url(bytes) {
   let binary = '';
@@ -70,13 +69,13 @@ export function ssoSessionEnabled(env) {
   return Boolean(secret(env));
 }
 
-export async function createSsoToken(env, email) {
+export async function createSsoToken(env, email, sessionExpiresAt) {
   const key = secret(env);
   if (!key) throw new Error('SSO_STATE_SECRET is not configured');
   const payload = {
     v: 1,
     email: String(email || '').slice(0, 320),
-    exp: Date.now() + TTL_SECONDS * 1000,
+    exp: sessionExpiresAt * 1000,
   };
   const body = base64url(new TextEncoder().encode(JSON.stringify(payload)));
   return `${body}.${await hmac(key, body)}`;
@@ -121,11 +120,11 @@ export async function readSsoIdentity(request, env) {
   return null;
 }
 
-export function ssoCookie(request, token) {
+export function ssoCookie(request, token, sessionExpiresAt) {
   const attributes = [
     `${COOKIE}=${encodeURIComponent(token)}`,
     'Path=/',
-    `Max-Age=${TTL_SECONDS}`,
+    `Max-Age=${Math.max(60, sessionExpiresAt - Math.floor(Date.now() / 1000))}`,
     'HttpOnly',
     'SameSite=Lax',
   ];

@@ -218,11 +218,18 @@ export default {
           return new Response(null, { status: 302, headers });
         }
 
-        const token = await createSsoToken(env, result.user.email || result.user.sub);
+        const token = await createSsoToken(
+          env,
+          result.user.email || result.user.sub,
+          result.sessionExpiresAt,
+        );
         const target = new URL(result.returnTo || '/admin');
         const sameOrigin = target.origin === url.origin;
         const headers = new Headers({ 'Cache-Control': 'no-store' });
-        headers.append('Set-Cookie', ssoCookie(request, token));
+        headers.append(
+          'Set-Cookie',
+          ssoCookie(request, token, result.sessionExpiresAt),
+        );
         for (const cookie of result.setCookies) headers.append('Set-Cookie', cookie);
 
         if (!sameOrigin) {
