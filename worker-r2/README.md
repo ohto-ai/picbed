@@ -1,3 +1,5 @@
+> **管理端现在只支持 ohtoai SSO，PICBED_PASSWORD 入口已移除。** 本文中涉及 PICBED_PASSWORD 的旧段落仅作历史说明。
+
 # 图床后端（Cloudflare R2 + D1 + Workers）
 
 图床的后端：站点只跟这个 Worker 打交道，部署在 `picbed-worker.ohtoai.top`。
@@ -270,7 +272,7 @@ npx wrangler d1 execute picbed-db --remote --command="ALTER TABLE images ADD COL
 
 ## ohtoai SSO 管理登录
 
-`/admin`（同源 Cookie）和 `img.ohtoai.top` 管理视图（跨域 `x-picbed-sso` 令牌）都支持 ohtoai SSO，原来的 `PICBED_PASSWORD` 保留：
+`/admin`（同源 Cookie）和 `img.ohtoai.top` 管理视图（跨域 `x-picbed-sso` 令牌）都只支持 ohtoai SSO：
 
 - 生产客户端：`img`
 - 生产回调：`https://picbed-worker.ohtoai.top/api/sso/callback`

@@ -1652,13 +1652,10 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     <label class="field">后端地址 <span class="req">*</span>
       <input id="setWorker" type="text" placeholder="https://picbed-r2.xxx.workers.dev">
     </label>
-    <label class="field">上传密码（可选，与后端的 PICBED_PASSWORD 一致）
-      <input id="setPassword" type="password" placeholder="不设置密码请留空">
-    </label>
     <div class="field">ohtoai SSO
       <button id="ssoLoginBtn" class="btn small" type="button" style="margin-top:6px;">使用 ohtoai SSO 登录</button>
       <button id="ssoLogoutBtn" class="btn small" type="button" style="margin-top:6px;" hidden>退出 SSO</button>
-      <span class="hint">SSO 登录后会得到一个本机管理令牌；它和密码二选一即可。</span>
+      <span class="hint">SSO 登录后会得到一个本机管理令牌。管理密码入口已移除。</span>
     </div>
     <label class="field">默认链接格式
       <select id="setFormat">
@@ -1782,13 +1779,13 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
   const DEFAULTS = {
     // api = 后端（Worker）地址；imageBase = 图片直链域名（R2 桶的自定义域名）
     api: '', imageBase: '',
-    format: 'url', password: '', ssoToken: '',
+    format: 'url', ssoToken: '',
     repo: '', // 源码仓库地址，填了就在顶栏给访客显示 GitHub 入口
   };
   let cfg = Object.assign({}, DEFAULTS, window.PICBED_CONFIG || {});
   const STORE_KEY = 'picbed_settings';
   try {
-    // 本机存 api / password / format（见 saveSettings）。老版本可能还存着 thumb、worker、
+    // 本机存 api / ssoToken / format（见 saveSettings）。老版本可能还存着 thumb、worker、
     // customDomain 之类的键 —— 那些字段现在没人读，合并进来也无害，不必专门删。
     //
     // ⚠️ 密码放 localStorage（持久）是**有意的选择**：曾短暂改存 sessionStorage，
@@ -1798,11 +1795,12 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     // SVG 直链强制 attachment、存量库无 SVG（2026-11 查证）。
     // 残余风险只剩「绕过 API 手动往桶里塞文件」，真有这个习惯再给 img 子域配区域级响应头规则。
     cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(STORE_KEY) || '{}'));
+    cfg.password = '';
   } catch (e) { /* 存的不是合法 JSON：当没有 */ }
 
   function saveSettings() {
     localStorage.setItem(STORE_KEY, JSON.stringify({
-      api: cfg.api, password: cfg.password, ssoToken: cfg.ssoToken, format: cfg.format,
+      api: cfg.api, ssoToken: cfg.ssoToken, format: cfg.format,
     }));
   }
 
@@ -2013,7 +2011,6 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     const headers = Object.assign({}, o.headers);
     // 公开接口不带密码：它不需要鉴权，带上反而会多一次预检，
     // 一旦服务端没在预检里放行这个头，整个请求会被浏览器拦掉（踩过一次）。
-    if (cfg.password && !path.startsWith('/api/public/')) headers['x-picbed-key'] = cfg.password;
     if (cfg.ssoToken && !path.startsWith('/api/public/')) headers['x-picbed-sso'] = cfg.ssoToken;
     // 30 秒兜底超时：Worker 假死时进度条/按钮不再永久卡住。
     // 调用方自带 signal（分片上传的 begin/complete）以调用方的为准；
@@ -2368,7 +2365,6 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
 
       const xhr = new XMLHttpRequest();
       xhr.open('POST', cfg.api + '/api/upload?' + qs.toString());
-      if (cfg.password) xhr.setRequestHeader('x-picbed-key', cfg.password);
       if (cfg.ssoToken) xhr.setRequestHeader('x-picbed-sso', cfg.ssoToken);
       xhr.setRequestHeader('x-filename', encodeURIComponent(file.name)); // 头只能放 Latin-1，中文名要先编码
       xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
@@ -2928,7 +2924,6 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
 
       const xhr = new XMLHttpRequest();
       xhr.open('PUT', cfg.api + '/api/upload/part?' + qs.toString());
-      if (cfg.password) xhr.setRequestHeader('x-picbed-key', cfg.password);
       if (cfg.ssoToken) xhr.setRequestHeader('x-picbed-sso', cfg.ssoToken);
       xhr.setRequestHeader('content-type', 'application/octet-stream');
 
@@ -3463,7 +3458,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
   let view = (() => {
     let saved = '';
     try { saved = localStorage.getItem(VIEW_KEY) || ''; } catch (e) { /* 隐私模式下可能读不到 */ }
-    const canAdmin = !!((cfg.password || cfg.ssoToken) && cfg.api);
+    const canAdmin = !!(cfg.ssoToken && cfg.api);
     if (saved === 'admin') return canAdmin ? 'admin' : 'public';
     if (saved === 'public') return 'public';
     return canAdmin ? 'admin' : 'public';
@@ -5819,7 +5814,6 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
   // ---------- 设置 ----------
   function openSettings() {
     $('setWorker').value = cfg.api;
-    $('setPassword').value = cfg.password;
     $('setFormat').value = cfg.format;
     $('ssoLoginBtn').hidden = Boolean(cfg.ssoToken);
     $('ssoLogoutBtn').hidden = !cfg.ssoToken;
@@ -5840,7 +5834,6 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
 
   function applySettings() {
     cfg.api = $('setWorker').value.trim().replace(/\/+$/, '');
-    cfg.password = $('setPassword').value;
     cfg.format = $('setFormat').value;
     adminMask = $('setAdminMask').value;
     adminMaskUnspec = $('setAdminMaskUnspecified').checked;
@@ -5854,7 +5847,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     toast('设置已保存');
     closeSettings();
     // 密码与后端地址都填好才能进管理视图，否则留在公开画廊
-    switchView(cfg.api && (cfg.password || cfg.ssoToken) ? 'admin' : 'public');
+    switchView(cfg.api && cfg.ssoToken ? 'admin' : 'public');
   }
 
   // ---------- 界面风格 ----------
@@ -6394,7 +6387,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
       const data = await api('/api/images?pageSize=1');
       out.textContent = `连接正常\n后端：${cfg.api}\n当前共 ${data.total} 张图片`;
     } catch (e) {
-      out.textContent = (e.status === 403 || e.status === 503 ? '密码不对或服务端未配置密码：' : '连接失败：') + errMsg(e);
+      out.textContent = (e.status === 403 || e.status === 503 ? 'SSO 会话无效或服务端未配置 SSO：' : '连接失败：') + errMsg(e);
     }
   };
   $('ssoLoginBtn').onclick = () => {
@@ -6431,9 +6424,9 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
   $('tabPublic').onclick = () => { if (view !== 'public') switchView('public'); };
   $('tabAdmin').onclick = () => {
     if (view === 'admin') return;
-    if (!cfg.api || (!cfg.password && !cfg.ssoToken)) {
+    if (!cfg.api || !cfg.ssoToken) {
       openSettings();
-      toast('请先完成 ohtoai SSO 登录，或填写后端地址与上传密码', true);
+      toast('请先完成 ohtoai SSO 登录', true);
       return;
     }
     switchView('admin');

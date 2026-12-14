@@ -131,14 +131,10 @@
 <main>
   <!-- 未登录 -->
   <section id="gate" class="card">
-    <h2>输入管理密码</h2>
-    <p class="muted small">使用 ohtoai SSO 登录，或输入 Worker 的 <code>PICBED_PASSWORD</code>。</p>
+    <h2>登录管理后台</h2>
+    <p class="muted small">使用 ohtoai SSO 登录。管理密码入口已移除。</p>
     <div class="row">
       <button class="primary" id="sso-login">使用 ohtoai SSO 登录</button>
-    </div>
-    <div class="row">
-      <input type="password" id="pwd" placeholder="管理密码" autocomplete="current-password">
-      <button id="login">进入</button>
     </div>
     <p class="muted small" id="gate-msg" style="margin-bottom:0"></p>
   </section>
@@ -247,11 +243,10 @@
 // 状态
 // ---------------------------------------------------------------------------
 
-const KEY_STORE = 'picbed_admin_key'; // 密码只存 sessionStorage：关掉标签页就没了
 const RATINGS = ['G', 'R12', 'R15', 'R18', 'unspecified'];
 
 const state = {
-  key: sessionStorage.getItem(KEY_STORE) || '',
+  key: '',
   sso: false,
   page: 1,
   pageSize: 50,
@@ -354,33 +349,11 @@ function showGate(msg) {
   if (msg) $('#gate-msg').textContent = msg;
 }
 
-$('#login').addEventListener('click', async () => {
-  const pwd = $('#pwd').value;
-  if (!pwd) return;
-  state.key = pwd;
-  try {
-    await api('/api/images?pageSize=1'); // 试一次就知道密码对不对
-    state.sso = false;
-    sessionStorage.setItem(KEY_STORE, pwd);
-    $('#gate-msg').textContent = '';
-    showApp();
-  } catch (e) {
-    state.key = '';
-    $('#gate-msg').textContent = e.notConfigured
-      ? '服务端还没设 PICBED_PASSWORD。本地开发：在 worker-r2/ 下新建 .dev.vars，内容写 PICBED_PASSWORD="dev"，然后重启 wrangler dev'
-      : e.auth
-        ? '密码不对'
-        : '连不上：' + e.message;
-  }
-});
-$('#pwd').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#login').click(); });
-
 $('#sso-login').addEventListener('click', () => {
   location.href = '/api/sso/login?return_to=%2Fadmin';
 });
 
 $('#logout').addEventListener('click', async () => {
-  sessionStorage.removeItem(KEY_STORE);
   state.key = '';
   state.sso = false;
   try {
@@ -752,23 +725,17 @@ $('#bulk-clear').addEventListener('click', () => { state.selected.clear(); rende
 const ssoError = new URLSearchParams(location.search).get('sso_error');
 if (ssoError) $('#gate-msg').textContent = `SSO 登录失败：${ssoError}`;
 
-if (state.key) {
-  api('/api/images?pageSize=1')
-    .then(showApp)
-    .catch(() => { sessionStorage.removeItem(KEY_STORE); state.key = ''; showGate(); });
-} else {
-  fetch('/api/sso/status', { cache: 'no-store' })
-    .then((res) => res.json())
-    .then((data) => {
-      if (data && data.authenticated) {
-        state.sso = true;
-        showApp();
-      } else {
-        showGate();
-      }
-    })
-    .catch(() => showGate());
-}
+fetch('/api/sso/status', { cache: 'no-store' })
+  .then((res) => res.json())
+  .then((data) => {
+    if (data && data.authenticated) {
+      state.sso = true;
+      showApp();
+    } else {
+      showGate();
+    }
+  })
+  .catch(() => showGate());
 </script>
 </body>
 </html>

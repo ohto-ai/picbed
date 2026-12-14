@@ -83,21 +83,6 @@ async function deleteObjects(env, rows) {
   }
 }
 
-/**
- * 常数时间字符串比较：长度不同、内容不同都走满同一趟循环，
- * 不给「逐字符猜密码」的时序侧信道留信号。
- * 密码参与比较的两处（鉴权、公开接口的 refresh 门槛）都必须走它 ——
- * 后者在匿名可达的路径上，尤其不能泄漏「比到了第几位」。
- */
-function timingSafeEqual(a, b) {
-  const ab = new TextEncoder().encode(String(a));
-  const bb = new TextEncoder().encode(String(b));
-  let diff = ab.length ^ bb.length;
-  for (let i = 0, len = Math.max(ab.length, bb.length); i < len; i++) {
-    diff |= (ab[i] || 0) ^ (bb[i] || 0);
-  }
-  return diff === 0;
-}
 
 /**
  * 管理接口鉴权。
@@ -105,21 +90,12 @@ function timingSafeEqual(a, b) {
  * @returns {Response|null} 返回 Response 表示鉴权失败，null 表示通过
  */
 export async function requireAuth(request, env) {
-  // ohtoai SSO 会话优先：/admin 用 HttpOnly Cookie，img 站点用 x-picbed-sso 头。
+  // 只接受 ohtoai SSO 会话：/admin 用 HttpOnly Cookie，img 站点用 x-picbed-sso 头。
   if (await readSsoIdentity(request, env)) return null;
-
-  const hasPassword = Boolean(env.PICBED_PASSWORD);
-  const hasSso = ssoSessionEnabled(env);
-  if (!hasPassword && !hasSso) {
-    return jsonErr(
-      503,
-      '服务端尚未配置 PICBED_PASSWORD 或 ohtoai SSO，管理接口已停用（fail closed）',
-    );
+  if (!ssoSessionEnabled(env)) {
+    return jsonErr(503, '服务端尚未配置 ohtoai SSO，管理接口已停用（fail closed）');
   }
-  if (hasPassword && timingSafeEqual(request.headers.get('x-picbed-key') || '', env.PICBED_PASSWORD)) {
-    return null;
-  }
-  return jsonErr(403, hasSso && !hasPassword ? 'ohtoai SSO 会话无效' : '密码错误');
+  return jsonErr(403, 'ohtoai SSO 会话无效');
 }
 
 // ---------- 键与路径 ----------
@@ -1104,12 +1080,8 @@ export async function handlePublicList(request, url, env, ctx) {
 
 async function publicListInner(request, url, env, ctx) {
   const cacheSeconds = Number(env.LIST_CACHE_SECONDS) || 0;
-  // refresh=1 是强制回源的开关，原来任何人可传 —— 等于给匿名留了个「绕过缓存直打 D1」的口子。
-  // 现在只有带管理密码的请求才生效（公开页从不发密码，访客侧永远走缓存）。
-  // 比较必须走常数时间版：这条路径匿名可达，不能泄漏密码的比较进度。
-  const bypass = url.searchParams.get('refresh') === '1'
-    && !!env.PICBED_PASSWORD
-    && timingSafeEqual(request.headers.get('x-picbed-key') || '', env.PICBED_PASSWORD);
+  // refresh=1 不再接受匿名或旧密码凭据；公开页始终走缓存。
+  const bypass = false;
   const useCache = cacheSeconds > 0 && !bypass && request.method === 'GET';
 
   // 缓存键带「列表版本」：版本存在 Cache API 的固定键里（Date.now()），任何增删改成功

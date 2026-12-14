@@ -1,5 +1,4 @@
 # 本地开发用；复制为 .dev.vars（已 gitignore）
-PICBED_PASSWORD=dev
 ALLOWED_ORIGINS=http://127.0.0.1:8123
 
 # --- ohtoai SSO 本地测试 ---
