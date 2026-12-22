@@ -175,6 +175,11 @@ h1 {
 h1 .zh { font-size: 13px; font-weight: 500; color: var(--muted); }
 .brand p { margin: 0; font-size: 12px; color: var(--muted); }
 .appbar-spacer { flex: 1; }
+.sso-user-chip { display: inline-flex; align-items: center; flex: none; }
+.sso-user-chip[hidden] { display: none !important; }
+.sso-user-chip .sso-avatar { display: block; width: 28px; height: 28px; border-radius: 50%;
+  object-fit: cover; border: 1px solid var(--border); background: var(--glass-strong); }
+.sso-user-chip .sso-avatar[hidden] { display: none !important; }
 
 /* 视图切换（公开画廊 / 我的图库） */
 .tabs { display: flex; gap: 3px; background: var(--glass-strong); border: 1px solid var(--border); border-radius: 11px; padding: 3px; }
@@ -1518,6 +1523,9 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     <a id="repoLink" class="btn ghost" target="_blank" rel="noopener noreferrer" hidden>
       <svg class="ic ic-solid"><use href="#i-github"/></svg><span class="lbl">GitHub</span>
     </a>
+    <span id="ssoUserChip" class="sso-user-chip admin-only" hidden>
+      <img id="ssoUserAvatar" class="sso-avatar" alt="" width="28" height="28" referrerpolicy="no-referrer">
+    </span>
     <!-- 界面风格：纯外观偏好，访客也能改，所以不加 admin-only -->
     <button id="themeBtn" class="btn ghost" title="切换界面风格" aria-haspopup="true" aria-expanded="false">
       <svg class="ic"><use href="#i-palette"/></svg><span class="lbl">风格</span>
@@ -1817,6 +1825,46 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
       history.replaceState(null, '', location.pathname + location.search);
       toast('已通过 ohtoai SSO 登录');
     } catch (e) { /* fragment 不合法时忽略 */ }
+  }
+
+  function ssoTokenEmail(token) {
+    try {
+      var body = String(token || '').split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
+      while (body.length % 4) body += '=';
+      var bytes = Uint8Array.from(atob(body), function (c) { return c.charCodeAt(0); });
+      var payload = JSON.parse(new TextDecoder().decode(bytes));
+      return payload && typeof payload.email === 'string' ? payload.email : '';
+    } catch (e) { return ''; }
+  }
+
+  function picbedAvatarUrlFor(email, size) {
+    var normalized = String(email || '').trim().toLowerCase();
+    if (!normalized || !window.crypto || !crypto.subtle) return Promise.resolve('');
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized)).then(function (digest) {
+      var hash = Array.from(new Uint8Array(digest), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+      return 'https://avatar.ohtoai.top/avatar/' + hash + '?s=' + (size || 96) + '&d=identicon';
+    }).catch(function () { return ''; });
+  }
+
+  function updateSsoUserChip() {
+    var chip = $('ssoUserChip'), img = $('ssoUserAvatar');
+    if (!chip || !img) return;
+    var email = ssoTokenEmail(cfg.ssoToken);
+    if (!email) {
+      chip.hidden = true;
+      chip.title = '';
+      img.hidden = true;
+      img.removeAttribute('src');
+      return;
+    }
+    chip.title = 'ohtoai SSO · ' + email;
+    chip.hidden = false;
+    picbedAvatarUrlFor(email, 96).then(function (url) {
+      if (!url || !cfg.ssoToken) return;
+      img.onerror = function () { img.hidden = true; };
+      img.hidden = false;
+      img.src = url;
+    });
   }
 
   // ---------- 通用 ----------
@@ -3448,6 +3496,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
 
   // SSO 回调带回来的 token 要在计算初始视图前生效
   consumeSsoToken();
+  updateSsoUserChip();
 
   // ---------- 上传状态面板（右下悬浮按钮） ----------
   // 视图模式：'admin' = 管理视图，'public' = 游客公开视图（见 switchView）
@@ -5847,6 +5896,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     toast('设置已保存');
     closeSettings();
     // 密码与后端地址都填好才能进管理视图，否则留在公开画廊
+    updateSsoUserChip();
     switchView(cfg.api && cfg.ssoToken ? 'admin' : 'public');
   }
 
@@ -6400,6 +6450,7 @@ html[data-crt] #crtLayer { display: block; position: fixed; inset: 0; z-index: 2
     const base = String(cfg.api || (window.PICBED_CONFIG && window.PICBED_CONFIG.api) || '').replace(/\/+$/, '');
     cfg.ssoToken = '';
     saveSettings();
+    updateSsoUserChip();
     try { if (base) await fetch(base + '/api/sso/logout', { method: 'POST' }); } catch (e) { /* 本地状态已清 */ }
     closeSettings();
     switchView('public');

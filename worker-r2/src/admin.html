@@ -51,6 +51,11 @@
   }
   header h1 { font-size: 15px; margin: 0; font-weight: 600; }
   header .spacer { flex: 1; }
+  .sso-user { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .sso-user[hidden] { display: none; }
+  .sso-avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex: none;
+                border: 1px solid var(--line); background: var(--panel-2); }
+  #sso-email { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   main { max-width: 1240px; margin: 0 auto; padding: 20px; }
   .card {
     background: var(--panel);
@@ -125,6 +130,10 @@
   <h1>OhtoAi 图床 · 管理</h1>
   <span class="muted small" id="hint">R2 + D1</span>
   <span class="spacer"></span>
+  <span class="sso-user" id="sso-user" hidden>
+    <img class="sso-avatar" id="sso-avatar" alt="" width="28" height="28" referrerpolicy="no-referrer">
+    <span class="muted small" id="sso-email"></span>
+  </span>
   <button id="logout" hidden>退出</button>
 </header>
 
@@ -258,6 +267,37 @@ const state = {
 
 const $ = (sel) => document.querySelector(sel);
 
+function avatarUrlForEmail(email, size = 96) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!normalized) return Promise.resolve('');
+  return crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized)).then((digest) => {
+    const hash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    return `https://avatar.ohtoai.top/avatar/${hash}?s=${size}&d=identicon`;
+  }).catch(() => '');
+}
+
+function setSsoUser(email) {
+  const box = $('#sso-user'), img = $('#sso-avatar'), label = $('#sso-email');
+  if (!box || !img || !label) return;
+  if (!email) {
+    box.hidden = true;
+    box.title = '';
+    label.textContent = '';
+    img.hidden = true;
+    img.removeAttribute('src');
+    return;
+  }
+  label.textContent = email;
+  box.title = `ohtoai SSO · ${email}`;
+  box.hidden = false;
+  avatarUrlForEmail(email).then((url) => {
+    if (!url || box.hidden) return;
+    img.onerror = () => { img.hidden = true; };
+    img.hidden = false;
+    img.src = url;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // 小工具
 // ---------------------------------------------------------------------------
@@ -346,6 +386,7 @@ function showGate(msg) {
   $('#gate').hidden = false;
   $('#app').hidden = true;
   $('#logout').hidden = true;
+  setSsoUser('');
   if (msg) $('#gate-msg').textContent = msg;
 }
 
@@ -730,6 +771,7 @@ fetch('/api/sso/status', { cache: 'no-store' })
   .then((data) => {
     if (data && data.authenticated) {
       state.sso = true;
+      setSsoUser(data.email || '');
       showApp();
     } else {
       showGate();
