@@ -24,7 +24,7 @@
  */
 
 import ADMIN_HTML from './admin.html';
-import { beginSsoLogin, finishSsoLogin, ssoConfigured } from './sso.js';
+import { beginSsoLogin, finishSsoLogin, hasAdminPermission, ssoConfigured } from './sso.js';
 import {
   clearSsoCookie,
   createSsoToken,
@@ -218,9 +218,17 @@ export default {
           return new Response(null, { status: 302, headers });
         }
 
+        if (!(await hasAdminPermission(env, result.user))) {
+          const headers = new Headers({
+            Location: `/admin?sso_error=no_permission`,
+          });
+          headers.append('Set-Cookie', clearSsoCookie(request));
+          for (const cookie of result.setCookies) headers.append('Set-Cookie', cookie);
+          return new Response(null, { status: 302, headers });
+        }
         const token = await createSsoToken(
           env,
-          result.user.email || result.user.sub,
+          result.user,
           result.sessionExpiresAt,
         );
         const target = new URL(result.returnTo || '/admin');

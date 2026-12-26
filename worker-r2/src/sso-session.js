@@ -5,8 +5,11 @@
  *   - the HttpOnly `picbed_sso` cookie on picbed-worker.ohtoai.top (/admin);
  *   - the `x-picbed-sso` header used by img.ohtoai.top, which is cross-origin
  *     and therefore cannot send credentials.
- * No OAuth access/refresh tokens are stored in the browser.
+ * No OAuth access/refresh tokens are stored in the browser. Admin permission is
+ * re-checked live against SSO (with a short cache) whenever the token is read.
  */
+
+import { adminPermission, checkSsoUserPermission } from './sso.js';
 
 const COOKIE = 'picbed_sso';
 
@@ -69,12 +72,16 @@ export function ssoSessionEnabled(env) {
   return Boolean(secret(env));
 }
 
-export async function createSsoToken(env, email, sessionExpiresAt) {
+export async function createSsoToken(env, user, sessionExpiresAt) {
   const key = secret(env);
   if (!key) throw new Error('SSO_STATE_SECRET is not configured');
+  const sub = user && typeof user.sub === 'string' ? user.sub : '';
+  const email = user && typeof user.email === 'string' ? user.email : '';
+  if (!sub || !email) throw new Error('SSO 用户信息不完整');
   const payload = {
-    v: 1,
-    email: String(email || '').slice(0, 320),
+    v: 2,
+    sub: sub.slice(0, 320),
+    email: email.slice(0, 320),
     exp: sessionExpiresAt * 1000,
   };
   const body = base64url(new TextEncoder().encode(JSON.stringify(payload)));
@@ -93,7 +100,9 @@ async function verifyToken(env, token) {
     const payload = JSON.parse(new TextDecoder().decode(fromBase64url(body)));
     if (
       !payload ||
-      payload.v !== 1 ||
+      payload.v !== 2 ||
+      typeof payload.sub !== 'string' ||
+      !payload.sub ||
       typeof payload.email !== 'string' ||
       !payload.email ||
       typeof payload.exp !== 'number' ||
@@ -101,7 +110,16 @@ async function verifyToken(env, token) {
     ) {
       return null;
     }
-    return { email: payload.email, exp: payload.exp };
+    if (
+      !(await checkSsoUserPermission(
+        env,
+        payload.sub,
+        adminPermission(env),
+      ))
+    ) {
+      return null;
+    }
+    return { email: payload.email, sub: payload.sub, exp: payload.exp };
   } catch {
     return null;
   }
