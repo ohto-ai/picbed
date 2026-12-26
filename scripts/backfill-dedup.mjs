@@ -35,7 +35,7 @@ const BASE = (baseIdx > -1
   : LOCAL ? 'http://127.0.0.1:8787' : 'https://img.ohtoai.top'
 ).replace(/\/+$/, '');
 const WORKER_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'worker-r2');
-const DB = 'picbed-db';
+const DB = 'ohtoai-apps-db';
 const D1_TARGET = LOCAL ? [] : ['--remote'];
 const R2_TARGET = LOCAL ? ['--local'] : ['--remote'];
 const DOWNLOAD_CONCURRENCY = 8;
@@ -99,13 +99,13 @@ async function d1RunStatements(statements, tag) {
 
 /** 确保线上库有 sha256 列和唯一索引（和 schema.sql 保持一致，可重复执行） */
 async function ensureSchema() {
-  const col = d1Query(`SELECT name FROM pragma_table_info('images') WHERE name='sha256'`);
+  const col = d1Query(`SELECT name FROM pragma_table_info('picbed_images') WHERE name='sha256'`);
   if (!col.length) {
     console.log('缺 sha256 列，执行 ALTER TABLE …');
-    await d1RunStatements(['ALTER TABLE images ADD COLUMN sha256 TEXT;'], 'alter');
+    await d1RunStatements(['ALTER TABLE picbed_images ADD COLUMN sha256 TEXT;'], 'alter');
   }
   await d1RunStatements(
-    ['CREATE UNIQUE INDEX IF NOT EXISTS idx_images_sha256 ON images(sha256) WHERE sha256 IS NOT NULL;'],
+    ['CREATE UNIQUE INDEX IF NOT EXISTS idx_picbed_images_sha256 ON picbed_images(sha256) WHERE sha256 IS NOT NULL;'],
     'index'
   );
 }
@@ -164,8 +164,8 @@ async function backfill(rows) {
       .filter((r) => r._sha)
       .map((r) => {
         const id = Number(r.id);
-        return `UPDATE images SET sha256='${r._sha}' WHERE id=${id}` +
-          ` AND NOT EXISTS (SELECT 1 FROM images WHERE sha256='${r._sha}' AND id<>${id});`;
+        return `UPDATE picbed_images SET sha256='${r._sha}' WHERE id=${id}` +
+          ` AND NOT EXISTS (SELECT 1 FROM picbed_images WHERE sha256='${r._sha}' AND id<>${id});`;
       });
     if (stmts.length) {
       await d1RunStatements(stmts, `backfill-${i}`);
@@ -173,7 +173,7 @@ async function backfill(rows) {
     }
   }
   // 谁真正拿到了指纹以数据库为准（并发写回后可能被别人占位），内存里对齐一次
-  const finalSha = d1Query('SELECT id, sha256 FROM images WHERE sha256 IS NOT NULL');
+  const finalSha = d1Query('SELECT id, sha256 FROM picbed_images WHERE sha256 IS NOT NULL');
   const shaById = new Map(finalSha.map((r) => [Number(r.id), r.sha256]));
   for (const r of rows) {
     r._final = shaById.get(Number(r.id)) || null; // 库里最终的指纹（可能为 NULL）
@@ -239,7 +239,7 @@ async function applyDeletions(victims) {
   // 反过来则会短暂出现「有记录没对象」的坏图。
   for (let i = 0; i < victims.length; i += SQL_CHUNK) {
     const ids = victims.slice(i, i + SQL_CHUNK).map((v) => Number(v.id));
-    await d1RunStatements([`DELETE FROM images WHERE id IN (${ids.join(',')});`], `dedup-${i}`);
+    await d1RunStatements([`DELETE FROM picbed_images WHERE id IN (${ids.join(',')});`], `dedup-${i}`);
   }
 
   // R2 对象（原图 + 缩略图）。逐个删，慢一点但每个都确认到位。
@@ -263,7 +263,7 @@ async function main() {
 
   console.log('拉取全表 …');
   const rows = d1Query(
-    'SELECT id, r2_key, filename, size, album, uploaded_at, thumb_key, sha256 FROM images ORDER BY id'
+    'SELECT id, r2_key, filename, size, album, uploaded_at, thumb_key, sha256 FROM picbed_images ORDER BY id'
   );
   console.log(`共 ${rows.length} 行`);
 
@@ -282,7 +282,7 @@ async function main() {
       const fill = rows.filter((r) => r._sha && !r._final && !victims.includes(r));
       for (let i = 0; i < fill.length; i += SQL_CHUNK) {
         await d1RunStatements(
-          fill.slice(i, i + SQL_CHUNK).map((r) => `UPDATE images SET sha256='${r._sha}' WHERE id=${Number(r.id)};`),
+          fill.slice(i, i + SQL_CHUNK).map((r) => `UPDATE picbed_images SET sha256='${r._sha}' WHERE id=${Number(r.id)};`),
           `fill-${i}`
         );
       }

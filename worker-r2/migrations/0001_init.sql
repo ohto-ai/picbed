@@ -1,7 +1,8 @@
 -- OhtoAi 图床 · D1 建表
 --
--- 本地：npx wrangler d1 execute picbed-db --local  --file=schema.sql
--- 线上：npx wrangler d1 execute picbed-db --remote --file=schema.sql
+-- 共用 D1：ohtoai-apps-db；迁移记录表：picbed_migrations
+-- 本地：npx wrangler d1 migrations apply DB --local
+-- 线上：npx wrangler d1 migrations apply DB --remote
 --
 -- 设计要点：
 --   * 图片字节存在 R2，这里只存元数据；表里没有「内容」字段。
@@ -12,7 +13,7 @@
 --     ⚠️ 它们**不拦图片直链**：图片由 R2 自定义域名直接对外，任何状态的图拿到
 --     直链都能打开。这是刻意的设计（与迁移前 COS 公有读一致），详见 src/access.js。
 
-CREATE TABLE IF NOT EXISTS images (
+CREATE TABLE IF NOT EXISTS picbed_images (
   id          INTEGER PRIMARY KEY,            -- 主键（SQLite 里 INTEGER PRIMARY KEY 自增，无需 AUTOINCREMENT）
   r2_key      TEXT    NOT NULL UNIQUE,        -- R2 中的完整键。新上传是内容寻址：img/<sha256>.<ext>；
                                               -- 旧键是 img/YYYY/MM/DD/时分秒_8位随机.ext，同样不透明不可变
@@ -34,21 +35,21 @@ CREATE TABLE IF NOT EXISTS images (
 );
 
 -- 相册接口的热路径：
---   SELECT ... FROM images WHERE is_hidden = 0 AND rating IN (…) ORDER BY uploaded_at DESC
+--   SELECT ... FROM picbed_images WHERE is_hidden = 0 AND rating IN (…) ORDER BY uploaded_at DESC
 -- 必须有这个索引：D1 是按「扫描的行数」计费的（不是返回的行数），没有它一次列表就全表扫，
 -- 5000 张图就是 5000 行额度，一天一千次浏览就能把 500 万行/天的免费额度吃满。
-CREATE INDEX IF NOT EXISTS idx_images_public ON images (is_hidden, rating, uploaded_at DESC);
+CREATE INDEX IF NOT EXISTS idx_picbed_images_public ON picbed_images (is_hidden, rating, uploaded_at DESC);
 
 -- 按相册浏览用：进一个相册就是 WHERE album = ? ORDER BY uploaded_at DESC，
 -- 上面那个索引的第一列是 is_hidden，帮不上忙，会退化成扫全表。
-CREATE INDEX IF NOT EXISTS idx_images_album ON images (album, is_hidden, rating, uploaded_at DESC);
+CREATE INDEX IF NOT EXISTS idx_picbed_images_album ON picbed_images (album, is_hidden, rating, uploaded_at DESC);
 
 -- 管理列表用：恒定按 uploaded_at DESC, id DESC 排序。
 -- id 也要进索引：批量上传的图 uploaded_at 常常同秒，光靠时间排序不稳定（翻页会重复/漏图），
 -- 而带上 id 当第二排序键后，索引能直接提供排序，不用再建临时 B 树把整个索引读一遍。
-CREATE INDEX IF NOT EXISTS idx_images_uploaded_at ON images (uploaded_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_picbed_images_uploaded_at ON picbed_images (uploaded_at DESC, id DESC);
 
 -- 内容查重用：WHERE sha256 = ?（上传 begin / 单传入口）。部分索引（NULL 不入索引），
 -- 老图回填前 sha256 是 NULL，普通唯一索引会因「多个 NULL」建不起来也没意义。
 -- 唯一性同时是并发上传同一内容的竞态兜底：谁后插谁撞，撞的人采用既有行。
-CREATE UNIQUE INDEX IF NOT EXISTS idx_images_sha256 ON images (sha256) WHERE sha256 IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_picbed_images_sha256 ON picbed_images (sha256) WHERE sha256 IS NOT NULL;

@@ -26,8 +26,10 @@ bucket_name = "picbed-images"
 
 [[d1_databases]]
 binding = "DB"                      # 代码里用 env.DB 访问
-database_name = "picbed-db"
-database_id = "0de6009c-2bbf-4a10-b961-140f6680b72b"
+database_name = "ohtoai-apps-db"
+database_id = "dc1b92f4-ef6f-48cd-a189-0dbdac4998a1"
+migrations_dir = "migrations"
+migrations_table = "picbed_migrations"
 
 [[services]]
 binding = "SSO_AUTH"

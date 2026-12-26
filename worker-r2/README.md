@@ -36,7 +36,7 @@
 
 ```bash
 cd worker-r2
-npx wrangler d1 execute picbed-db --local --file=schema.sql   # 建本地库
+npx wrangler d1 migrations apply DB --local   # 建本地库
 npx wrangler dev                                              # http://localhost:8787
 ```
 
@@ -56,8 +56,8 @@ cd worker-r2
 npx wrangler login
 
 # 1) 建库，把输出的 database_id 填进 wrangler.toml
-npx wrangler d1 create picbed-db
-npx wrangler d1 execute picbed-db --remote --file=schema.sql
+# 共用库 ohtoai-apps-db（migrations_table = picbed_migrations）
+npx wrangler d1 migrations apply DB --remote
 
 # 2) 建桶（--location apac 让存储离国内近一些；建完不能改，想清楚再定）
 npx wrangler r2 bucket create picbed-images --location apac
@@ -246,11 +246,11 @@ node scripts/backfill-dedup.mjs --apply  # 按报告真删（D1 行 + R2 原图/
 
 ### 以后给已有的库加列/加索引
 
-`schema.sql` 用的是 `CREATE TABLE IF NOT EXISTS`，**不会**给已经建好的表加东西。新建库直接跑它；
-给线上库加列得自己写 `ALTER TABLE` 并手动执行（索引用 `CREATE INDEX IF NOT EXISTS`，可以写进 schema.sql）：
+`migrations/0001_init.sql` 用的是 `CREATE TABLE IF NOT EXISTS`，**不会**给已经建好的表加东西。新建库直接跑它；
+给线上库加列得自己写 `ALTER TABLE` 并手动执行（索引用 `CREATE INDEX IF NOT EXISTS`，可以写进 migrations/0001_init.sql）：
 
 ```bash
-npx wrangler d1 execute picbed-db --remote --command="ALTER TABLE images ADD COLUMN xxx TEXT"
+npx wrangler d1 execute ohtoai-apps-db --remote --command="ALTER TABLE picbed_images ADD COLUMN xxx TEXT"
 # 本地库把 --remote 换成 --local
 ```
 

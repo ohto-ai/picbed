@@ -54,7 +54,7 @@ function escapeLike(s) {
  */
 export async function insertImage(env, img) {
   const res = await env.DB.prepare(
-    `INSERT INTO images (r2_key, filename, mime, size, is_hidden, rating, album, uploaded_at, sha256)
+    `INSERT INTO picbed_images (r2_key, filename, mime, size, is_hidden, rating, album, uploaded_at, sha256)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
@@ -101,7 +101,7 @@ export async function updateImages(env, ids, patch) {
   let changed = 0;
   for (const part of chunked(ids, CHUNK)) {
     const res = await env.DB.prepare(
-      `UPDATE images SET ${sets.join(', ')} WHERE id IN (${part.map(() => '?').join(', ')})`
+      `UPDATE picbed_images SET ${sets.join(', ')} WHERE id IN (${part.map(() => '?').join(', ')})`
     )
       .bind(...vals, ...part)
       .run();
@@ -115,7 +115,7 @@ export async function deleteImages(env, ids) {
   let changed = 0;
   for (const part of chunked(ids, CHUNK)) {
     const res = await env.DB.prepare(
-      `DELETE FROM images WHERE id IN (${part.map(() => '?').join(', ')})`
+      `DELETE FROM picbed_images WHERE id IN (${part.map(() => '?').join(', ')})`
     )
       .bind(...part)
       .run();
@@ -127,7 +127,7 @@ export async function deleteImages(env, ids) {
 // ---------- 读 ----------
 
 export async function getImageById(env, id) {
-  return await env.DB.prepare(`SELECT ${COLS} FROM images WHERE id = ?`).bind(id).first();
+  return await env.DB.prepare(`SELECT ${COLS} FROM picbed_images WHERE id = ?`).bind(id).first();
 }
 
 /**
@@ -136,17 +136,17 @@ export async function getImageById(env, id) {
  * 说明上一次 complete 其实成功了（只是响应没回到客户端）——直接返回那条，别再传一遍。
  */
 export async function getImageByKey(env, key) {
-  return await env.DB.prepare(`SELECT ${COLS} FROM images WHERE r2_key = ?`).bind(key).first();
+  return await env.DB.prepare(`SELECT ${COLS} FROM picbed_images WHERE r2_key = ?`).bind(key).first();
 }
 
 /**
  * 按内容哈希取一条。
  * 上传查重用：begin / 单传阶段拿到同样的 SHA-256 就直接返回既有记录，
  * 一个字节都不用传（键就是哈希本身，同内容永远同键）。
- * 唯一索引（idx_images_sha256）保证最多命中一条，也是并发上传同内容的竞态兜底。
+ * 唯一索引（idx_picbed_images_sha256）保证最多命中一条，也是并发上传同内容的竞态兜底。
  */
 export async function getImageBySha(env, sha256) {
-  return await env.DB.prepare(`SELECT ${COLS} FROM images WHERE sha256 = ?`).bind(sha256).first();
+  return await env.DB.prepare(`SELECT ${COLS} FROM picbed_images WHERE sha256 = ?`).bind(sha256).first();
 }
 
 /** 按 id 批量取（删除前要先拿到 r2_key） */
@@ -154,7 +154,7 @@ export async function getImagesByIds(env, ids) {
   const out = [];
   for (const part of chunked(ids, CHUNK)) {
     const res = await env.DB.prepare(
-      `SELECT ${COLS} FROM images WHERE id IN (${part.map(() => '?').join(', ')})`
+      `SELECT ${COLS} FROM picbed_images WHERE id IN (${part.map(() => '?').join(', ')})`
     )
       .bind(...part)
       .all();
@@ -201,9 +201,9 @@ export async function listImages(env, opts) {
 
   // 一次往返拿「总数 + 当前页」两件事，比发两条请求省一半延迟
   const [countRes, rowsRes] = await env.DB.batch([
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM images ${clause}`).bind(...params),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM picbed_images ${clause}`).bind(...params),
     env.DB
-      .prepare(`SELECT ${COLS} FROM images ${clause} ORDER BY uploaded_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .prepare(`SELECT ${COLS} FROM picbed_images ${clause} ORDER BY uploaded_at DESC, id DESC LIMIT ? OFFSET ?`)
       .bind(...params, pageSize, offset),
   ]);
 
@@ -232,9 +232,9 @@ export async function listPublicImages(env, opts) {
   const offset = (page - 1) * pageSize;
 
   const [countRes, rowsRes] = await env.DB.batch([
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM images ${clause}`).bind(...params),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM picbed_images ${clause}`).bind(...params),
     env.DB
-      .prepare(`SELECT ${COLS} FROM images ${clause} ORDER BY uploaded_at DESC, id DESC LIMIT ? OFFSET ?`)
+      .prepare(`SELECT ${COLS} FROM picbed_images ${clause} ORDER BY uploaded_at DESC, id DESC LIMIT ? OFFSET ?`)
       .bind(...params, pageSize, offset),
   ]);
 
@@ -247,14 +247,14 @@ export async function listPublicImages(env, opts) {
 /** 相册名列表（管理页的筛选下拉和自动补全树用） */
 export async function listAlbums(env) {
   const res = await env.DB.prepare(
-    `SELECT album, COUNT(*) AS n FROM images GROUP BY album ORDER BY album`
+    `SELECT album, COUNT(*) AS n FROM picbed_images GROUP BY album ORDER BY album`
   ).all();
   return res.results || [];
 }
 
 /** 记录某张图的缩略图键 */
 export async function setThumbKey(env, id, thumbKey) {
-  await env.DB.prepare('UPDATE images SET thumb_key = ?, updated_at = ? WHERE id = ?')
+  await env.DB.prepare('UPDATE picbed_images SET thumb_key = ?, updated_at = ? WHERE id = ?')
     .bind(thumbKey, nowIso(), id)
     .run();
 }
@@ -264,8 +264,8 @@ export async function setThumbKey(env, id, thumbKey) {
 /** 某相册及其子相册下每个 album 值的图片数（前端据此推导子相册与计数） */
 export async function listAlbumCounts(env, album) {
   const sql = album
-    ? `SELECT album, COUNT(*) AS n FROM images WHERE ${SUBTREE} GROUP BY album`
-    : `SELECT album, COUNT(*) AS n FROM images GROUP BY album`;
+    ? `SELECT album, COUNT(*) AS n FROM picbed_images WHERE ${SUBTREE} GROUP BY album`
+    : `SELECT album, COUNT(*) AS n FROM picbed_images GROUP BY album`;
   const stmt = album ? env.DB.prepare(sql).bind(album, album, album) : env.DB.prepare(sql);
   const res = await stmt.all();
   return res.results || [];
@@ -282,7 +282,7 @@ export async function listPublicAlbumCounts(env, album, allowed) {
     params.push(album, album, album); // 三条 ? 各自绑定，不复用编号（见 SUBTREE 上的说明）
   }
   const res = await env.DB.prepare(
-    `SELECT album, COUNT(*) AS n FROM images WHERE ${where.join(' AND ')} GROUP BY album`
+    `SELECT album, COUNT(*) AS n FROM picbed_images WHERE ${where.join(' AND ')} GROUP BY album`
   )
     .bind(...params)
     .all();
@@ -299,7 +299,7 @@ export async function renameAlbum(env, from, to) {
   // 占位符按出现顺序：SET 里的 (新名, 旧名, 时间)，然后 WHERE 里的旧名三次。
   // `substr(album, length(?) + 1)` 保留子树里的相对部分（旅行/2024 → 风景/2024）。
   const res = await env.DB.prepare(
-    `UPDATE images
+    `UPDATE picbed_images
         SET album = ? || substr(album, length(?) + 1),
             updated_at = ?
       WHERE (album = ? OR substr(album, 1, length(?) + 1) = ? || '/')`
@@ -311,7 +311,7 @@ export async function renameAlbum(env, from, to) {
 
 /** 取某相册子树下的全部记录（删除前要先拿到所有 R2 键） */
 export async function albumRows(env, album) {
-  const res = await env.DB.prepare(`SELECT ${COLS} FROM images WHERE ${SUBTREE}`)
+  const res = await env.DB.prepare(`SELECT ${COLS} FROM picbed_images WHERE ${SUBTREE}`)
     .bind(album, album, album)
     .all();
   return res.results || [];
@@ -319,7 +319,7 @@ export async function albumRows(env, album) {
 
 /** 删掉某相册子树下的所有记录（R2 对象的清理由调用方负责） */
 export async function deleteAlbumRows(env, album) {
-  const res = await env.DB.prepare(`DELETE FROM images WHERE ${SUBTREE}`)
+  const res = await env.DB.prepare(`DELETE FROM picbed_images WHERE ${SUBTREE}`)
     .bind(album, album, album)
     .run();
   return res.meta.changes || 0;

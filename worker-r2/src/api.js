@@ -395,7 +395,7 @@ async function insertDedup(env, row) {
     return { image: shape({ id, ...row }, env), existed: false };
   } catch (e) {
     const msg = String((e && e.message) || e || '');
-    if (!row.sha256 || !msg.includes('UNIQUE constraint failed: images.sha256')) throw e;
+    if (!row.sha256 || !msg.includes('UNIQUE constraint failed: picbed_images.sha256')) throw e;
     const existing = await db.getImageBySha(env, row.sha256).catch(() => null);
     if (!existing) throw e; // 撞的不是 sha256（理论上不会），按原错误走
     if (existing.r2_key !== row.r2_key) await env.BUCKET.delete(row.r2_key).catch(() => {});

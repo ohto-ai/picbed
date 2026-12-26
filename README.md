@@ -255,8 +255,8 @@ LCD 一族更进一步：五个变体共用同一套形态规则（选择器统�
 cd worker-r2
 npx wrangler login
 
-npx wrangler d1 create picbed-db            # 建库，把 database_id 填进 wrangler.toml
-npx wrangler d1 execute picbed-db --remote --file=schema.sql
+# 共用库 ohtoai-apps-db（migrations_table = picbed_migrations）
+npx wrangler d1 migrations apply DB --remote
 npx wrangler r2 bucket create picbed-images --location apac   # 建桶（位置建完不能改）
 npx wrangler r2 bucket cors set picbed-images --file=r2-cors.json
 npx wrangler secret put PICBED_PASSWORD     # 不设的话管理接口一律 503（故意 fail closed）
@@ -293,7 +293,7 @@ picbed/
 │  │  ├─ api.js            #   上传 / 列表 / 改分级 / 缩略图 / 相册操作 / 转存
 │  │  ├─ db.js             #   D1 读写
 │  │  └─ admin.html        #   后端自带的精简管理页（应急 + 批量操作用）
-│  ├─ schema.sql           #   建表
+│  ├─ migrations/0001_init.sql           #   建表
 │  └─ README.md            #   ★ 部署步骤、接口说明、配置项
 ```
 
