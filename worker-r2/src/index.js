@@ -24,10 +24,11 @@
  */
 
 import ADMIN_HTML from './admin.html';
-import { beginSsoLogin, finishSsoLogin, hasAdminPermission, ssoConfigured } from './sso.js';
+import { beginSsoLogin, finishSsoLogin, ssoConfigured } from './sso.js';
 import {
   clearSsoCookie,
   createSsoToken,
+  hasAdminAccess,
   readSsoIdentity,
   ssoCookie,
 } from './sso-session.js';
@@ -218,14 +219,6 @@ export default {
           return new Response(null, { status: 302, headers });
         }
 
-        if (!(await hasAdminPermission(env, result.user))) {
-          const headers = new Headers({
-            Location: `/admin?sso_error=no_permission`,
-          });
-          headers.append('Set-Cookie', clearSsoCookie(request));
-          for (const cookie of result.setCookies) headers.append('Set-Cookie', cookie);
-          return new Response(null, { status: 302, headers });
-        }
         const token = await createSsoToken(
           env,
           result.user,
@@ -251,11 +244,16 @@ export default {
 
       if (pathname === '/api/sso/status' && method === 'GET') {
         const identity = await readSsoIdentity(request, env);
+        const authorized = Boolean(identity && (await hasAdminAccess(env, identity)));
         return withCors(
           request,
           env,
           json(
-            { authenticated: Boolean(identity), email: identity?.email || null },
+            {
+              authenticated: Boolean(identity),
+              authorized,
+              email: identity?.email || null,
+            },
             200,
             { 'Cache-Control': 'no-store' },
           ),

@@ -9,7 +9,7 @@
  */
 
 import { RATINGS, allowedRatings, isListable } from './access.js';
-import { readSsoIdentity, ssoSessionEnabled } from './sso-session.js';
+import { hasAdminAccess, readSsoIdentity, ssoSessionEnabled } from './sso-session.js';
 import * as db from './db.js';
 
 // ---------- 响应小工具 ----------
@@ -91,11 +91,18 @@ async function deleteObjects(env, rows) {
  */
 export async function requireAuth(request, env) {
   // 只接受 ohtoai SSO 会话：/admin 用 HttpOnly Cookie，img 站点用 x-picbed-sso 头。
-  if (await readSsoIdentity(request, env)) return null;
+  const identity = await readSsoIdentity(request, env);
+  if (identity) {
+    if (await hasAdminAccess(env, identity)) return null;
+    return jsonErr(
+      403,
+      `当前账户${identity.email ? `（${identity.email}）` : ''}已登录，但没有图床管理权限，请联系管理员分配权限组`
+    );
+  }
   if (!ssoSessionEnabled(env)) {
     return jsonErr(503, '服务端尚未配置 ohtoai SSO，管理接口已停用（fail closed）');
   }
-  return jsonErr(403, 'ohtoai SSO 会话无效');
+  return jsonErr(401, '请使用 ohtoai SSO 登录');
 }
 
 // ---------- 键与路径 ----------

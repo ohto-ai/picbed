@@ -11,6 +11,11 @@
 
 import { adminPermission, checkSsoUserPermission } from './sso.js';
 
+export async function hasAdminAccess(env, identity) {
+  if (!identity || typeof identity.sub !== 'string' || !identity.sub) return false;
+  return checkSsoUserPermission(env, identity.sub, adminPermission(env));
+}
+
 const COOKIE = 'picbed_sso';
 
 function base64url(bytes) {
@@ -107,15 +112,6 @@ async function verifyToken(env, token) {
       !payload.email ||
       typeof payload.exp !== 'number' ||
       payload.exp <= Date.now()
-    ) {
-      return null;
-    }
-    if (
-      !(await checkSsoUserPermission(
-        env,
-        payload.sub,
-        adminPermission(env),
-      ))
     ) {
       return null;
     }

@@ -769,10 +769,15 @@ if (ssoError) $('#gate-msg').textContent = `SSO 登录失败：${ssoError}`;
 fetch('/api/sso/status', { cache: 'no-store' })
   .then((res) => res.json())
   .then((data) => {
-    if (data && data.authenticated) {
+    if (data && data.authenticated && data.authorized !== false) {
       state.sso = true;
       setSsoUser(data.email || '');
       showApp();
+    } else if (data && data.authenticated && data.authorized === false) {
+      showGate();
+      $('#sso-login').hidden = true;
+      $('#gate-msg').textContent = `当前账户${data.email ? `（${data.email}）` : ''}已登录，但没有图床管理权限，请联系管理员分配权限组。`;
+      $('#logout').hidden = false;
     } else {
       showGate();
     }
